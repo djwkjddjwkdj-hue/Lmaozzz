@@ -2,22 +2,52 @@
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BTC Up/Down 5m</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:560px;margin:auto;padding:12px}
-.box{background:#1c1c1c;border-radius:12px;padding:12px;margin:10px 0}
-.big{font-size:30px;font-weight:700}.up{color:#2ecc71}.down{color:#ff5c5c}.dim{color:#999;font-size:13px}
-input{width:100%;box-sizing:border-box;font-size:16px;padding:9px;margin:3px 0 8px;background:#000;color:#eee;border:1px solid #444;border-radius:8px}
-button{font-size:14px;padding:8px 10px;margin:2px;border-radius:8px;border:0;background:#333;color:#eee}
+*{box-sizing:border-box}
+body{font-family:-apple-system,system-ui,sans-serif;color:#fff;margin:0 auto;max-width:480px;padding:12px;background:linear-gradient(160deg,#0b1020,#1b1140 55%,#07161f);background-attachment:fixed;min-height:100vh}
+.card{background:#ffffff0f;border:1px solid #ffffff1f;border-radius:20px;padding:14px;margin:10px 0;text-align:center}
+.top{display:flex;align-items:center;justify-content:space-between;text-align:left}
+#ring{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#ffd34d var(--p,0%),#ffffff1a 0)}
+#ring span{width:54px;height:54px;border-radius:50%;background:#141032;display:grid;place-items:center;font-weight:800}
+#px{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+#hero{padding:22px 14px;transition:.3s;position:relative;overflow:hidden}
+#face{font-size:64px;animation:float 1.6s ease-in-out infinite}
+#dec{font-size:44px;font-weight:900;letter-spacing:1px}
+#hero.go-up{background:linear-gradient(#0f9d5855,#0f9d5820);border-color:#2eea8a;animation:glowU 1s infinite alternate}
+#hero.go-down{background:linear-gradient(#ff3b5c55,#ff3b5c20);border-color:#ff5c7a;animation:glowD 1s infinite alternate}
+#hero.go-up #face{animation:rise 1s ease-in infinite}
+#hero.go-down #face{animation:fall 1s ease-in infinite}
+#bar{height:16px;border-radius:9px;background:#ff4d6d;overflow:hidden;margin:8px 0}
+#fill{height:100%;width:50%;background:#2eea8a;transition:width .5s}
+.row{display:flex;justify-content:space-between;font-weight:800}
+.up{color:#2eea8a}.down{color:#ff6b85}.dim{color:#aab;font-size:13px}
+#why,#money{font-size:15px;margin-top:6px}
+details{text-align:left}summary{font-weight:700;padding:4px 0}
+input{width:100%;font-size:16px;padding:11px;margin:8px 0;border-radius:12px;border:1px solid #ffffff33;background:#0008;color:#fff}
+button{font-size:16px;font-weight:700;padding:11px 14px;margin:2px;border:0;border-radius:12px;background:#ffd34d;color:#111}
+#pop{position:fixed;inset:0;display:none;place-items:center;background:#000a;font-size:46px;font-weight:900;text-align:center;z-index:9}
+#pop div{animation:pop .5s ease-out}
+.coin{position:fixed;top:-40px;font-size:28px;animation:drop 2.2s linear forwards;z-index:10}
+@keyframes float{50%{transform:translateY(-10px)}}
+@keyframes rise{0%{transform:translateY(20px);opacity:.3}100%{transform:translateY(-20px);opacity:1}}
+@keyframes fall{0%{transform:translateY(-20px);opacity:.3}100%{transform:translateY(20px);opacity:1}}
+@keyframes glowU{to{box-shadow:0 0 34px #2eea8a99}}
+@keyframes glowD{to{box-shadow:0 0 34px #ff5c7a99}}
+@keyframes pop{from{transform:scale(.3)}}
+@keyframes drop{to{transform:translateY(110vh) rotate(360deg)}}
 </style></head><body>
-<div class="box"><label>API key Predict.fun (dán vào là tự lưu)<input id="key" type="password" autocomplete="off"></label><button id="savekey">Lưu key</button>
-<div class="dim">Chỉ dán API key. KHÔNG dán private key, secret Binance hay cụm từ khôi phục ví.</div></div>
-
-<div class="box"><div id="ses" class="dim">Đang kết nối...</div><div id="sec">-</div><div id="px" class="big">-</div><div id="ref" class="dim">-</div></div>
-<div class="box"><div class="dim">Lệnh của tool (mỗi phiên tối đa 1 lần)</div><div id="dec" class="big">Chờ phiên mới...</div><div id="why"></div>
-<div id="live"></div></div>
-<div class="box"><b>Sàn thật · lệnh 5$</b><div id="mk">Chưa có API key: KHÔNG CÓ DỮ LIỆU giá UP/DOWN</div><div id="money"></div></div>
-<div class="box"><b>Phiên vừa xong</b><div id="report" class="dim">Chờ hết một phiên trọn vẹn.</div></div>
-<div class="box"><b>Kết quả</b><div id="stats"></div><div id="hist"></div></div>
-<div class="dim">Tool không đặt lệnh. Lời lỗ chưa trừ phí. Thắng thua tự chấm theo giá Binance, sát nút thì xem lại trên sàn.</div>
+<div class="card top"><div><div id="ses" class="dim">Đang kết nối...</div><div id="px">-</div><div id="ref" class="dim">-</div></div><div id="ring"><span id="left">-</span></div></div>
+<div class="card" id="hero"><div id="face">👀</div><div id="dec">CHỜ</div><div id="why"></div><div id="money"></div></div>
+<div class="card"><div class="row"><span class="up">▲ UP <span id="pu">-</span></span><span class="down"><span id="pd">-</span> DOWN ▼</span></div><div id="bar"><div id="fill"></div></div><div class="dim">Phe nào đang thắng thế (mô hình ước tính)</div></div>
+<div class="card"><div class="dim">Thành tích của tool</div><div id="stats"></div></div>
+<div class="card"><details><summary>📊 Xem lại phiên vừa xong</summary><div id="report" class="dim">Chờ hết một phiên trọn vẹn.</div><div id="hist"></div></details></div>
+<div class="card"><details id="setup"><summary>⚙️ Cài đặt API key <span id="ks"></span></summary>
+<button id="paste">📋 Dán key từ bộ nhớ</button>
+<input id="key" type="password" autocomplete="off" placeholder="hoặc nhấn giữ để dán"><button id="savekey">Lưu key</button>
+<div class="dim">Chỉ dán API key. Không dán private key hay cụm từ khôi phục ví.</div><div id="mk" class="dim"></div></details></div>
+<div class="dim">Ước tính thử nghiệm, chưa được chứng minh là có lời. Không tự đặt lệnh.</div>
+<div style="text-align:center;font-weight:800;color:#ffd34d;margin:18px 0 8px">Web này được sở hữu bởi Vũ hehe 😎</div>
+<div hidden><span id="sec"></span><span id="live"></span></div>
+<div id="pop"></div>
 <script>
 const STEP=300000, STAKE=5, $=id=>document.getElementById(id), API='https://api.predict.fun';
 let ticks=[], S=null, beatT=0, ref=null, mid=0, midAt=0, log=[], last=null, sd=null, sdT=0;
@@ -198,4 +228,25 @@ const awake=()=>{try{navigator.wakeLock.request('screen').catch(()=>{})}catch(e)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)awake()});
 document.addEventListener('click',()=>{awake();try{audio=audio||new AudioContext();audio.resume()}catch(e){}});awake();
 history();report();stream();openSocket();setInterval(paint,500);
-</script></body></html>
+</script><script>
+(()=>{const $=id=>document.getElementById(id);let seen=last?last.t:0;
+$('paste').onclick=async()=>{try{const t=(await navigator.clipboard.readText()).trim();if(t.length<11)return alert('Bộ nhớ tạm chưa có key. Hãy copy key trước.');$('key').value=t;$('savekey').onclick()}catch(e){alert('Không đọc được. Nhấn giữ vào ô bên dưới rồi chọn Dán.')}};
+setInterval(()=>{
+  const now=Date.now(), used=now%300000, left=Math.ceil((300000-used)/1000);
+  $('left').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  $('ring').style.setProperty('--p',used/3000+'%');
+  const d=$('dec'), go=d.textContent.startsWith('MUA'), up=go&&d.textContent.endsWith('UP');
+  $('hero').className='card'+(go?(up?' go-up':' go-down'):'');
+  $('face').textContent=go?(up?'🚀':'🪂'):d.textContent.startsWith('BỎ')?'😴':'👀';
+  const m=$('live').textContent.match(/UP (\d+)%/);
+  if(m){$('pu').textContent=m[1]+'%';$('pd').textContent=(100-m[1])+'%';$('fill').style.width=m[1]+'%'}
+  $('ks').textContent=key?'✅ đã có':'❌ chưa có';
+  if(last&&last.t!==seen){seen=last.t;if(last.side&&last.res!=='HOA')celebrate(last.res===last.side)}
+},300);
+function celebrate(win){
+  const p=$('pop');p.innerHTML=win?'<div class="up">🏆<br>THẮNG!</div>':'<div class="down">💥<br>THUA</div>';p.style.display='grid';
+  setTimeout(()=>p.style.display='none',2500);
+  if(win)for(let i=0;i<24;i++){const c=document.createElement('div');c.className='coin';c.textContent='🪙';c.style.left=Math.random()*95+'vw';c.style.animationDelay=Math.random()*.6+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),3200)}
+}})();
+</script>
+</body></html>
