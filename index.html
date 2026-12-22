@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC Up/Down 5m</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:560px;margin:auto;padding:12px}
+.box{background:#1c1c1c;border-radius:12px;padding:12px;margin:10px 0}
+.big{font-size:30px;font-weight:700}.up{color:#2ecc71}.down{color:#ff5c5c}.dim{color:#999;font-size:13px}
+input{width:100%;box-sizing:border-box;font-size:16px;padding:9px;margin:3px 0 8px;background:#000;color:#eee;border:1px solid #444;border-radius:8px}
+button{font-size:14px;padding:8px 10px;margin:2px;border-radius:8px;border:0;background:#333;color:#eee}
+</style></head><body>
+<div class="box"><label>API key Predict.fun (dán vào là tự lưu)<input id="key" type="password" autocomplete="off"></label><button id="savekey">Lưu key</button>
+<div class="dim">Chỉ dán API key. KHÔNG dán private key, secret Binance hay cụm từ khôi phục ví.</div></div>
+
+<div class="box"><div id="ses" class="dim">Đang kết nối...</div><div id="sec">-</div><div id="px" class="big">-</div><div id="ref" class="dim">-</div></div>
+<div class="box"><div class="dim">Lệnh của tool (mỗi phiên tối đa 1 lần)</div><div id="dec" class="big">Chờ phiên mới...</div><div id="why"></div>
+<div id="live"></div></div>
+<div class="box"><b>Sàn thật · lệnh 5$</b><div id="mk">Chưa có API key: KHÔNG CÓ DỮ LIỆU giá UP/DOWN</div><div id="money"></div></div>
+<div class="box"><b>Phiên vừa xong</b><div id="report" class="dim">Chờ hết một phiên trọn vẹn.</div></div>
+<div class="box"><b>Kết quả</b><div id="stats"></div><div id="hist"></div></div>
+<div class="dim">Tool không đặt lệnh. Lời lỗ chưa trừ phí. Thắng thua tự chấm theo giá Binance, sát nút thì xem lại trên sàn.</div>
+<script>
+const STEP=300000, STAKE=5, $=id=>document.getElementById(id), API='https://api.predict.fun';
+let ticks=[], S=null, beatT=0, ref=null, mid=0, midAt=0, log=[], last=null, sd=null, sdT=0;
+let key='', ws2=null, mkT=0, mkId=null, book=null, bookAt=0, mkErr='', mkTry=0, busy=false, kTry=0;
+try{const d=JSON.parse(localStorage.getItem('sig5m')||'{}');log=d.log||[];last=d.last||null;key=localStorage.getItem('pfkey')||''}catch(e){}
+const save=()=>{try{localStorage.setItem('sig5m',JSON.stringify({log:log.slice(-300),last}))}catch(e){}};
+const hm=t=>new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+const ms=s=>`phút ${Math.floor(s/60)} giây ${s%60}`;
+const sg=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2);
+const col=v=>v>=0?'up':'down';
+const c=v=>(100*v).toFixed(0)+'¢';
+const cdf=z=>{const k=1/(1+.2316419*Math.abs(z)),q=.3989423*Math.exp(-z*z/2)*k*(.3193815+k*(-.3565638+k*(1.781478+k*(-1.821256+k*1.330274))));return z>0?1-q:q};
+// giá mua / bán thật của từng bên (sổ lệnh tính theo UP, DOWN = 1 - UP)
+function quotes(){
+  if(!book||Date.now()-bookAt>15000)return null;
+  const bid=book.bids.length?Math.max(...book.bids.map(x=>+x[0])):null, ask=book.asks.length?Math.min(...book.asks.map(x=>+x[0])):null;
+  return {UP:{buy:ask,sell:bid},DOWN:{buy:bid===null?null:1-bid,sell:ask===null?null:1-ask}};
+}
+const probUp=sec=>Math.max(.01,Math.min(.99,cdf((mid-S.ref)/S.ref/(sd*Math.sqrt(Math.max(300-sec,1)/300)))));
+let audio=null;
+function beep(){try{const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();o.stop(audio.currentTime+.4)}catch(e){}}
+function decide(sec,q){
+  if(S.side||sec<20||sec>240||sdT!==S.t||(key&&!S.off&&sec<60))return;
+  const pu=probUp(sec), has=q&&q.UP.buy!==null&&q.DOWN.buy!==null;
+  let side=pu>=.5?'UP':'DOWN', p=Math.max(pu,1-pu);
+  if(has){ // có giá thật: chỉ vào khi giá còn rẻ hơn ước tính
+    const list=['UP','DOWN'].map(x=>({x,p:x==='UP'?pu:1-pu,buy:q[x].buy})).filter(o=>o.p>=.6&&o.buy>0&&o.p-o.buy>=.05);
+    if(!list.length)return;
+    side=list[0].x;p=list[0].p;S.entry={p:list[0].buy,s:sec};
+  }else if(p<.7)return;
+  S.side=side;S.sigS=sec;S.p=p;beep();
+}
+function track(sec){
+  if(!S)return;
+  const q=mkT===S.t?quotes():null;
+  decide(sec,q);
+  if(!q)return;
+  for(const x of ['UP','DOWN'])if(q[x].sell!==null&&(!S.top[x]||q[x].sell>S.top[x].p))S.top[x]={p:q[x].sell,s:sec};
+  if(S.entry&&q[S.side].sell!==null){
+    const v=STAKE/S.entry.p*q[S.side].sell-STAKE;
+    S.now=v;
+    if(!S.best||v>S.best.v)S.best={v,s:sec};
+    if(!S.worst||v<S.worst.v)S.worst={v,s:sec};
+  }
+}
+function finish(){
+  const res=mid>S.ref?'UP':mid<S.ref?'DOWN':'HOA';
+  const hold=S.entry?STAKE/S.entry.p*(res==='HOA'?.5:res===S.side?1:0)-STAKE:null;
+  last={...S,res,hold,end:mid};
+  if(S.side)log.push({t:S.t,side:S.side,res,hold});
+  if(key)fix={t:S.t,until:Date.now()+240000};
+  save();report();history();
+}
+function onPrice(v){
+  const now=Date.now(), t=Math.floor(now/STEP)*STEP, sec=Math.floor((now-t)/1000);
+  const lien=now-midAt<3000;
+  mid=v;midAt=now;
+  if(!lien)ticks=[];
+  if(t!==beatT){
+    if(S&&lien&&S.t===t-STEP)finish();
+    S=null;beatT=t;ref=lien&&sec<3?v:null;
+    if(ref)S={t,ref:v,side:null,hi:v,hiS:0,lo:v,loS:0,top:{},entry:null,best:null,worst:null,now:null};
+  }else if(S&&!lien)S=null;
+  ticks.push({t:now,v});while(ticks[0].t<now-65000)ticks.shift();
+  if(S){
+    if(v>S.hi){S.hi=v;S.hiS=sec}
+    if(v<S.lo){S.lo=v;S.loS=sec}
+  }
+}
+function stream(){
+  const w=new WebSocket('wss://data-stream.binance.vision/ws/btcusdt@bookTicker');
+  w.onmessage=m=>{const d=JSON.parse(m.data);onPrice((+d.b+ +d.a)/2)};
+  w.onclose=()=>setTimeout(stream,2000);
+}
+async function klines(t){
+  const r=await fetch('https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=49');
+  if(!r.ok)throw 0;
+  const k=await r.json();
+  if(k.length<49||k[48][0]!==t)throw 0;
+  let q=0;for(const x of k.slice(0,48))q+=(x[4]/x[1]-1)**2;
+  sd=Math.sqrt(q/48)||1e-6;sdT=t;
+  if(beatT===t&&ref===null)ref=+k[48][1];
+}
+function openSocket(){
+  if(ws2)ws2.close();
+  if(!key)return;
+  const w=ws2=new WebSocket('wss://ws.predict.fun/ws?apiKey='+encodeURIComponent(key));
+  w.onopen=()=>{if(mkId)sub()};
+  w.onmessage=m=>{
+    const d=JSON.parse(m.data);
+    if(d.topic==='heartbeat')return w.send(JSON.stringify({method:'heartbeat',data:d.data}));
+    if(d.topic==='predictOrderbook/'+mkId&&d.data){book=d.data;bookAt=Date.now()}
+    if(d.success===false)mkErr='Sàn từ chối đăng ký giá';
+  };
+  w.onclose=()=>{if(ws2===w)setTimeout(openSocket,3000)};
+}
+const sub=()=>ws2&&ws2.readyState===1&&ws2.send(JSON.stringify({method:'subscribe',requestId:Date.now()%1e9,params:['predictOrderbook/'+mkId]}));
+const prices=cat=>cat.variantData||(cat.variantDetails&&cat.variantDetails.crypto)||{};
+let offT=0, offTry=0, fix=null, fixTry=0;
+async function api(p){const r=await fetch(API+p,{headers:{'x-api-key':key}});if(!r.ok)throw new Error('mã '+r.status);return (await r.json()).data}
+function useStart(cat,t){const v=+prices(cat).startPrice;if(v>0&&S&&S.t===t){S.ref=v;S.off=true;offT=t}}
+async function officialStart(t){useStart(await api('/v1/categories/btc-updown-5m-'+t/1000),t)}
+// sửa kết quả theo giá tham chiếu và giá cuối chính thức
+async function settle(){
+  const f=fix, cat=await api('/v1/categories/btc-updown-5m-'+f.t/1000), a=+prices(cat).startPrice, b=+prices(cat).endPrice;
+  if(!(a>0&&b>0)||!last||last.t!==f.t)return;
+  last.res=b>a?'UP':b<a?'DOWN':'HOA';last.ref=a;last.end=b;last.off=true;
+  if(last.entry)last.hold=STAKE/last.entry.p*(last.res==='HOA'?.5:last.res===last.side?1:0)-STAKE;
+  const e=log.find(x=>x.t===f.t);if(e){e.res=last.res;e.hold=last.hold}
+  fix=null;save();report();history();
+}
+async function findMarket(t){
+  const get=async p=>{const r=await fetch(API+p,{headers:{'x-api-key':key}});if(!r.ok)throw new Error('mã '+r.status);return (await r.json()).data};
+  const cat=await get('/v1/categories/btc-updown-5m-'+t/1000);
+  const id=cat.markets[0].id;
+  useStart(cat,t);
+  // lấy sổ lệnh lần đầu, sau đó nhận cập nhật trực tiếp
+  const b=await get(`/v1/markets/${id}/orderbook`);
+  mkT=t;mkId=id;book=b;bookAt=Date.now();mkErr='';sub();
+}
+function paint(){
+  const now=Date.now(), t=Math.floor(now/STEP)*STEP, sec=Math.floor((now-t)/1000);
+  $('ses').textContent=`Phiên ${hm(t)} - ${hm(t+STEP)}`;
+  $('sec').textContent=`Đang ở ${ms(sec)}`;
+  if(sdT!==t&&now-kTry>3000){kTry=now;klines(t).catch(()=>{})}
+  if(key&&mkT!==t){
+    if(mkId&&mkT){mkId=null;book=null;mkT=0}
+    if(!busy&&now-mkTry>3000){busy=true;mkTry=now;findMarket(t).catch(e=>mkErr='Không lấy được dữ liệu sàn ('+e.message+')').finally(()=>busy=false)}
+  }
+  if(key&&S&&S.t===t&&!S.off&&now-offTry>4000){offTry=now;officialStart(t).catch(()=>{})}
+  if(fix&&now>fix.until)fix=null;
+  if(fix&&now-fixTry>10000){fixTry=now;settle().catch(()=>{})}
+  if(now-midAt>5000){$('px').textContent='KHÔNG CÓ DỮ LIỆU';$('live').textContent='';return}
+  $('px').textContent=mid.toFixed(2);
+  const off=S&&S.t===t&&S.off, base=off?S.ref:beatT===t?ref:null;
+  $('ref').textContent=base?`${off?'Giá tham chiếu CHÍNH THỨC':'Giá tham chiếu ≈ (Binance)'} ${base.toFixed(2)} · chênh ${sg(mid-base)}`:'Đang lấy giá đầu phiên';
+  if(base&&sdT===t){
+    const pu=Math.max(.01,Math.min(.99,cdf((mid-base)/base/(sd*Math.sqrt(Math.max(300-sec,1)/300)))));
+    $('live').innerHTML=`Ngay lúc này nghiêng <b class="${pu>=.5?'up':'down'}">${pu>=.5?'▲ UP':'▼ DOWN'}</b> (mô hình: UP ${(100*pu).toFixed(0)}% · DOWN ${(100-100*pu).toFixed(0)}%)`;
+  }else $('live').textContent='';
+  if(beatT===t)track(sec);
+  const on=S&&S.t===t;
+  let big='Chờ phiên mới...', why='', cl='';
+  if(on&&S.side){
+    big='MUA '+S.side;cl=S.side==='UP'?'up':'down';
+    why=`Báo ở giây ${S.sigS} · ước tính ${(100*S.p).toFixed(0)}%`+(S.entry?` · giá ${c(S.entry.p)}`:' · CHƯA BIẾT giá mua, giá trên 70¢ thì đừng vào')+(sec-S.sigS>10?'<br><b>Tín hiệu đã cũ, đừng vào đuổi</b>':'');
+  }else if(on){
+    big=sec>240?'BỎ PHIÊN':'CHỜ';
+    why=sec<20?'Đang quan sát đầu phiên':sec>240?'Không có điểm vào ngon':'Chưa bên nào đủ ngon';
+  }
+  $('dec').textContent=big;$('dec').className='big '+cl;$('why').innerHTML=why;
+  const q=mkT===t?quotes():null;
+  $('mk').textContent=!key?'Chưa có API key: KHÔNG CÓ DỮ LIỆU giá UP/DOWN':q&&q.UP.buy!==null&&q.DOWN.buy!==null?`Giá mua thật: UP ${c(q.UP.buy)} · DOWN ${c(q.DOWN.buy)}`:mkErr||'KHÔNG CÓ DỮ LIỆU';
+  $('money').innerHTML=on&&S.side&&S.entry&&S.now!==null?`Vào ${S.side} giá ${c(S.entry.p)} ở giây ${S.entry.s}<br>Bán ngay: <b class="${col(S.now)}">${sg(S.now)}$</b><br>Lời cao nhất: ${sg(S.best.v)}$ (${ms(S.best.s)})`:'';
+}
+function report(){
+  const r=last;if(!r)return;
+  if(!r.side){$('report').innerHTML=`Phiên ${hm(r.t)}: kết quả ${r.res}. Tool BỎ PHIÊN, không vào lệnh.`;return}
+  const up=r.side==='UP';
+  let h=`Phiên ${hm(r.t)}: mua ${r.side} ở giây ${r.sigS}, kết quả <b>${r.res==='HOA'?'HÒA':r.res}</b> ${r.res==='HOA'?'':r.res===r.side?'✅ THẮNG':'❌ THUA'}`+
+    `<br>BTC có lợi nhất ở ${ms(up?r.hiS:r.loS)} (${sg((up?r.hi:r.lo)-r.ref)})`;
+  if(r.entry)h+=`<br>Giữ đến cuối: <b class="${col(r.hold)}">${sg(r.hold)}$</b>`+
+    (r.best?`<br>Lời nhiều nhất: <b>${sg(r.best.v)}$</b> ở ${ms(r.best.s)}<br>Lỗ sâu nhất: ${sg(r.worst.v)}$ ở ${ms(r.worst.s)}`:'');
+  else h+='<br>Tiền lời lỗ: KHÔNG CÓ DỮ LIỆU';
+  for(const s of ['UP','DOWN'])if(r.top[s])h+=`<br>${s} bán được cao nhất ${c(r.top[s].p)} ở ${ms(r.top[s].s)}`;
+  h+=`<br>${r.off?'Chấm theo giá chính thức của sàn':'Chấm ≈ theo giá Binance'}: ${r.ref.toFixed(2)} → ${r.end.toFixed(2)}`;
+  $('report').innerHTML=h;
+}
+function history(){
+  const line=n=>{const all=log.slice(-n), a=all.filter(e=>e.res!=='HOA'),w=a.filter(e=>e.res===e.side).length, m=all.filter(e=>e.hold!==null);
+    return `${n} phiên: ${a.length?`thắng ${w}, thua ${a.length-w} (${(100*w/a.length).toFixed(0)}%)`:'chưa có'}${m.length?` · ${sg(m.reduce((x,e)=>x+e.hold,0))}$ (${m.length} lệnh có giá thật)`:''}`};
+  $('stats').innerHTML=[20,50,100].map(line).join('<br>');
+  $('hist').innerHTML=log.slice(-10).reverse().map(e=>`<div>${hm(e.t)} · ${e.side} · ${e.res==='HOA'?'HÒA':e.res===e.side?'✅':'❌'} ${e.hold===null?'':sg(e.hold)+'$'}</div>`).join('');
+}
+$('key').oninput=$('key').onchange=()=>{if($('key').value.trim().length>10)$('savekey').onclick()};
+$('savekey').onclick=()=>{key=$('key').value.trim();if(!key)return;$('key').value='';$('key').placeholder='Đã lưu key';mkT=0;mkId=null;book=null;mkErr='';mkTry=0;try{localStorage.setItem('pfkey',key)}catch(e){}openSocket()};
+const awake=()=>{try{navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)awake()});
+document.addEventListener('click',()=>{awake();try{audio=audio||new AudioContext();audio.resume()}catch(e){}});awake();
+history();report();stream();openSocket();setInterval(paint,500);
+</script></body></html>
