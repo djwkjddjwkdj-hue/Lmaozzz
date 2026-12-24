@@ -46,9 +46,15 @@ button{font-size:16px;font-weight:700;padding:11px 14px;margin:2px;border:0;bord
  <source src="onepiece-bg.mp4" type="video/mp4">
 </video>
 <div class="video-shade" aria-hidden="true"></div>
-<div class="brand" style="text-align:center;margin:4px 0 10px">☠ ONE PIECE · GRAND LINE TRADER ☠</div>
+<div class="brand" style="text-align:center;margin:4px 0 10px">lmaozzzz ☠</div>
 <div class="card top"><div><div id="ses" class="dim">Đang kết nối...</div><div id="px">-</div><div id="ref" class="dim">-</div></div><div id="ring"><span id="left">-</span></div></div>
 <div class="card" id="hero"><div id="face">👀</div><div id="dec">CHỜ</div><div id="why"></div><div id="money"></div></div>
+<div class="card"><b>💰 Kết quả lựa chọn gần nhất</b><div id="result" class="dim">Chờ hết một phiên.</div></div>
+<div class="card" style="text-align:left"><b>💬 Chat bạn bè</b> <span class="dim" id="cstate">chưa vào phòng</span>
+<div id="cjoin"><input id="cname" maxlength="20" placeholder="Tên của bạn"><input id="cpass" type="password" placeholder="Mật khẩu phòng (ít nhất 8 ký tự)"><button id="cgo">Vào phòng</button></div>
+<div id="croom" hidden><div id="clog" style="height:240px;overflow-y:auto;background:#0006;border-radius:12px;padding:8px;margin:8px 0"></div>
+<input id="cmsg" maxlength="500" placeholder="Nhắn gì đó..."><button id="csend">Gửi</button><button id="cout">Rời phòng</button></div>
+<div class="dim">Ai biết mật khẩu phòng đều đọc được. Tin nhắn qua ntfy.sh, chỉ giữ khoảng 12 giờ.</div></div>
 <div class="card" id="forecastcard" style="border:1px solid #ffd36b88;background:linear-gradient(135deg,#101b39dd,#132c4ddd);text-align:left">
  <div class="row"><span>🔮 DỰ BÁO RIÊNG CỦA MÔ HÌNH</span><span class="tag" id="forecaststatus">ĐANG TÍNH</span></div>
  <div id="forecastmain" style="font-size:30px;font-weight:1000;text-align:center;margin:12px 0">ĐANG THU THẬP DỮ LIỆU</div>
@@ -65,8 +71,7 @@ button{font-size:16px;font-weight:700;padding:11px 14px;margin:2px;border:0;bord
 <button id="paste">📋 Dán key từ bộ nhớ</button>
 <input id="key" type="password" autocomplete="off" placeholder="hoặc nhấn giữ để dán"><button id="savekey">Lưu key</button>
 <div class="dim">Chỉ dán API key. Không dán private key hay cụm từ khôi phục ví.</div><div id="mk" class="dim"></div></details></div>
-<div class="dim">Mô hình thử nghiệm, không đảm bảo lợi nhuận. Hướng dự đoán do mô hình tự tính từ dữ liệu thị trường Binance; giá Predict.fun chỉ dùng để kiểm tra giá vào và tính EV. Không tự đặt lệnh.</div>
-<div style="text-align:center;font-weight:800;color:#ffd34d;margin:18px 0 8px">Web này được sở hữu bởi Vũ hehe 😎</div>
+<div class="dim">Mô hình thử nghiệm, không đảm bảo lợi nhuận. Hướng dự đoán chốt một lần mỗi phiên, do mô hình tự tính từ dữ liệu thị trường Binance; giá Predict.fun chỉ dùng để kiểm tra giá vào và tính EV. Không tự đặt lệnh.</div>
 <div hidden><span id="sec"></span><span id="live"></span></div>
 <div id="pop"></div>
 <script>
@@ -122,31 +127,32 @@ function model(sec){
   const volumeConfirm=clamp((volumeRatio-0.8)/1.5,0,1), score=rawScore*(.82+.18*volumeConfirm);
   const ret=[];for(let i=Math.max(1,c1.length-31);i<c1.length;i++)ret.push(Math.log(c1[i]/c1[i-1]));
   const vol=Math.max(stdev(ret),.00012);
-  const rem=Math.max((300-sec)/60,.05);
-  const displacement=(S&&S.ref?Math.log(mid/(bo&&bo.t===S.t?bo.o:S.ref)):0)/(vol*Math.sqrt(rem));
-  // Tilt kỹ thuật chỉ điều chỉnh xác suất; giới hạn 8%-92%, không tuyên bố độ chính xác đã kiểm chứng.
-  const z=clamp(displacement*.72+score*1.15,-2.0,2.0);
+  const z=clamp(score*1.15,-2.0,2.0);
   const pu=clamp(.5+.5*(2*sigmoid(z*1.35)-1),.08,.92);
-  return {pu,score,rv,t1,t5,r1,r5,r15,flow:f,depth:d,volumeRatio,volumeConfirm,vol,displacement,trend:score>.12?'TĂNG':score<-.12?'GIẢM':'TRUNG TÍNH'};
+  return {pu,score,rv,t1,t5,r1,r5,r15,flow:f,depth:d,volumeRatio,volumeConfirm,vol,trend:score>.12?'TĂNG':score<-.12?'GIẢM':'TRUNG TÍNH'};
 }
 function decide(sec,q){
-  if(S.side||sec<25||sec>245||sdT!==S.t||!q||!md.features||Date.now()-md.at>30000)return;
-  const m=model(sec);if(!m)return;
-  const pu=m.pu, opts=['UP','DOWN'].map(x=>({x,p:x==='UP'?pu:1-pu,buy:q[x].buy}));
-  const eligible=opts.filter(o=>o.p>=.62&&o.buy>0&&o.p-o.buy>=.06).sort((a,b)=>(b.p-b.buy)-(a.p-a.buy));
-  if(!eligible.length)return;
-  const pick=eligible[0],side=pick.x,p=pick.p;
-  S.entry={p:pick.buy,s:sec};
-  const win=STAKE*(1/S.entry.p-1),loss=-STAKE;
-  S.plan={stake:STAKE,win,loss,ev:p*win+(1-p)*loss,edge:p-S.entry.p};
-  S.side=side;S.sigS=sec;S.p=p;S.model={...m,featuresAt:md.at,reason:`Xu hướng ${m.trend}; RSI ${m.rv===null?'--':m.rv.toFixed(1)}; flow ${(m.flow*100).toFixed(0)}%; depth ${(m.depth*100).toFixed(0)}%`};save();beep();
+  if(!S.lock&&sec>=1&&sec<=60&&md.features&&md.at>=S.t&&Date.now()-md.at<30000){
+    const m=model(sec);if(!m)return;
+    const side=m.pu>=.5?'UP':'DOWN';
+    S.lock={...m,side,sec,at:Date.now()};
+    S.side=side;S.sigS=sec;S.p=Math.max(m.pu,1-m.pu);
+    S.model={...m,featuresAt:md.at,reason:`Xu hướng ${m.trend}; RSI ${m.rv===null?'--':m.rv.toFixed(1)}; flow ${(m.flow*100).toFixed(0)}%; depth ${(m.depth*100).toFixed(0)}%`};
+    save();beep();
+  }
+  // giá mua của sàn chỉ để tính tiền, không đổi lựa chọn
+  if(S.lock&&!S.entry&&sec<=75&&q&&q[S.side].buy>0&&q[S.side].buy<1){
+    S.entry={p:q[S.side].buy,s:sec};
+    const win=STAKE*(1/S.entry.p-1),loss=-STAKE;
+    S.plan={stake:STAKE,win,loss,ev:S.p*win+(1-S.p)*loss,edge:S.p-S.entry.p};
+    save();
+  }
 }
 let audio=null;
 function beep(){try{const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();o.stop(audio.currentTime+.4)}catch(e){}}
 function track(sec){
   if(!S)return;
   const q=mkT===S.t?quotes():null;
-  const forecast=model(sec);if(forecast){S.forecast={...forecast,at:Date.now()};if(!S.openForecast&&sec>=30&&sec<=75)S.openForecast={...forecast,at:Date.now(),sec};}
   decide(sec,q);
   if(!q)return;
   for(const x of ['UP','DOWN'])if(q[x].sell!==null&&(!S.top[x]||q[x].sell>S.top[x].p))S.top[x]={p:q[x].sell,s:sec};
@@ -165,7 +171,7 @@ function finish(end){
   last={...S,res,hold,end,off:false};
   // Lưu toàn bộ phiên, kể cả BỎ PHIÊN, để đánh giá độ chính xác và chất lượng tín hiệu.
   log.push({t:S.t,side:S.side||null,sigS:S.sigS??null,p:S.p??null,entry:S.entry?{...S.entry}:null,
-    plan:S.plan?{...S.plan}:null,model:S.model?{...S.model}:null,forecast:S.openForecast?{...S.openForecast}:S.forecast?{...S.forecast}:null,res,hold,ref:S.ref,end,hi:S.hi,hiS:S.hiS,lo:S.lo,loS:S.loS,
+    plan:S.plan?{...S.plan}:null,model:S.model?{...S.model}:null,forecast:S.lock?{...S.lock}:null,res,hold,ref:S.ref,end,hi:S.hi,hiS:S.hiS,lo:S.lo,loS:S.loS,
     top:JSON.parse(JSON.stringify(S.top||{})),best:S.best?{...S.best}:null,worst:S.worst?{...S.worst}:null,
     off:false,skipReason:S.side?null:(S.entry?'':'Không có tín hiệu đủ điều kiện')});
   save();report();history();
@@ -177,7 +183,7 @@ function onPrice(v){
   if(!lien)ticks=[];
   if(t!==beatT){
     if(S&&S.t<t){const du=lien&&S.t===t-STEP;if(du||S.side)finish(du?prev:null)}
-    S=null;beatT=t;ref=lien&&sec<3?v:null;
+    S=null;beatT=t;ref=lien&&sec<3?v:null;mdTry=0;
     if(ref)S={t,ref:v,side:null,hi:v,hiS:0,lo:v,loS:0,top:{},entry:null,best:null,worst:null,now:null};
   }
   ticks.push({t:now,v});while(ticks[0].t<now-65000)ticks.shift();
@@ -280,27 +286,38 @@ function paint(){
   $('px').textContent=mid.toFixed(2);
   const off=S&&S.t===t&&S.off, base=off?S.ref:beatT===t?ref:null;
   $('ref').textContent=base?`${off?'Giá tham chiếu CHÍNH THỨC':'Giá tham chiếu ≈ (Binance)'} ${base.toFixed(2)} · chênh ${sg(mid-base)}`:'Đang lấy giá đầu phiên';
-  if(md.features){
-    const mm=model(sec); const pu=mm?mm.pu:.5;
-    $('live').innerHTML=`Mô hình độc lập nghiêng <b class="${pu>=.5?'up':'down'}">${pu>=.5?'▲ UP':'▼ DOWN'}</b> (UP ${(100*pu).toFixed(0)}% · DOWN ${(100-100*pu).toFixed(0)}%)`;
-    if(mm){$('modelstate').textContent='Đã tính';$('modelcall').textContent=`${mm.trend} · UP ${(100*pu).toFixed(1)}% / DOWN ${(100*(1-pu)).toFixed(1)}%`;$('trendv').textContent=mm.trend;$('rsiv').textContent=mm.rv===null?'--':mm.rv.toFixed(1);$('flowv').textContent=(mm.flow*100).toFixed(1)+'%';$('depthv').textContent=(mm.depth*100).toFixed(1)+'%';$('volumev').textContent=mm.volumeRatio.toFixed(2)+'×';$('modelwhy').textContent=`EMA 9/21 đa khung · momentum 1m/5m/15m · RSI · volume · taker flow · depth. Volatility 1m ${(mm.vol*100).toFixed(3)}%. Cập nhật ${new Date(md.at).toLocaleTimeString('vi-VN')}.`;
-      const upPct=mm.pu*100, downPct=(1-mm.pu)*100, direction=mm.pu>=.5?'UP':'DOWN', confidence=Math.max(mm.pu,1-mm.pu);
-      $('forecastmain').innerHTML=`<span class="${direction==='UP'?'up':'down'}">${direction==='UP'?'▲ DỰ ĐOÁN UP':'▼ DỰ ĐOÁN DOWN'}</span>`;
-      $('forecastup').textContent=upPct.toFixed(1)+'%';$('forecastdown').textContent=downPct.toFixed(1)+'%';$('forecastfill').style.width=upPct.toFixed(1)+'%';
-      $('forecaststatus').textContent=confidence>=.65?'NGHIÊNG MẠNH':confidence>=.56?'CÓ THIÊN HƯỚNG':'CHƯA RÕ';
-      $('forecastreason').textContent=`${mm.trend}; RSI ${mm.rv===null?'--':mm.rv.toFixed(1)}; momentum 1m ${(mm.r1*100).toFixed(3)}%, 5m ${(mm.r5*100).toFixed(3)}%; volume ${mm.volumeRatio.toFixed(2)}×; taker flow ${(mm.flow*100).toFixed(1)}%; order book ${(mm.depth*100).toFixed(1)}%.`;
-      $('forecastaction').textContent=confidence>=.65?`Dự báo: ${direction}. Chỉ cân nhắc vào khi giá mua thực tế tạo lợi thế EV dương.`:`Khuyến nghị: CHỜ — xác suất chưa đủ mạnh (${(confidence*100).toFixed(1)}%).`;
-    } else { $('forecastmain').textContent='ĐANG TÍNH DỰ BÁO'; $('forecaststatus').textContent=md.err?'LỖI DỮ LIỆU':'ĐANG CẬP NHẬT'; }
-  }else $('live').textContent='';
   if(beatT===t)track(sec);
+  const lk=S&&S.t===t?S.lock:null;
+  if(md.features){
+    const mm=model(sec);
+    if(mm){$('modelstate').textContent='Chỉ số trực tiếp';$('trendv').textContent=mm.trend;$('rsiv').textContent=mm.rv===null?'--':mm.rv.toFixed(1);$('flowv').textContent=(mm.flow*100).toFixed(1)+'%';$('depthv').textContent=(mm.depth*100).toFixed(1)+'%';$('volumev').textContent=mm.volumeRatio.toFixed(2)+'×';$('modelwhy').textContent='Các chỉ số này vẫn chạy, nhưng lựa chọn đã chốt không đổi theo chúng.';}
+  }
+  if(lk){
+    const up=(100*lk.pu).toFixed(1), dn=(100-100*lk.pu).toFixed(1), u=Math.round(100*lk.pu);
+    $('forecastmain').innerHTML=`<span class="${lk.side==='UP'?'up':'down'}">${lk.side==='UP'?'▲':'▼'} CHỌN ${lk.side}</span>`;
+    $('forecastup').textContent=up+'%';$('forecastdown').textContent=dn+'%';$('forecastfill').style.width=up+'%';
+    $('forecaststatus').textContent='🔒 ĐÃ CHỐT';
+    $('forecastreason').textContent=`Lúc giây ${lk.sec}: ${S.model.reason}.`;
+    $('forecastaction').textContent='Giữ nguyên đến hết phiên.';
+    $('modelcall').textContent=`Đã chốt ${lk.side} ở giây ${lk.sec}`;
+    $('live').innerHTML=`Đã chốt (UP ${u}% · DOWN ${100-u}%)`;
+  }else{
+    const late=sec>60;
+    $('forecastmain').textContent=late?'CHỜ PHIÊN SAU':'ĐANG TÍNH';
+    $('forecaststatus').textContent=md.err?'LỖI DỮ LIỆU':'CHƯA CHỐT';
+    $('forecastup').textContent=$('forecastdown').textContent='--%';$('forecastfill').style.width='50%';
+    $('forecastreason').textContent=late?'Đã quá giây 60 của phiên này.':'Chốt trong 60 giây đầu phiên.';
+    $('forecastaction').textContent='';$('modelcall').textContent='Chưa chốt';$('live').textContent='';
+    $('pu').textContent=$('pd').textContent='-';$('fill').style.width='50%';
+  }
   const on=S&&S.t===t;
   let big='Chờ phiên mới...', why='', cl='';
   if(on&&S.side){
     big='MUA '+S.side;cl=S.side==='UP'?'up':'down';
-    why=`Báo ở giây ${S.sigS} · mô hình riêng ${(100*S.p).toFixed(0)}%`+(S.model?`<br>${S.model.reason}`:'')+(S.entry?` · giá ${c(S.entry.p)}`:'')+(sec-S.sigS>10?'<br><b>Tín hiệu đã cũ, đừng vào đuổi</b>':'');
+    why=`Chốt ở giây ${S.sigS}, không đổi · mô hình ${(100*S.p).toFixed(0)}%`+(S.entry?` · giá ${c(S.entry.p)}`:'')+(S.entry&&S.entry.p>=S.p?'<br><b>Giá đắt hơn ước tính, không đáng vào</b>':'')+(sec>75?'<br>Qua đầu phiên rồi, đừng vào đuổi':'');
   }else if(on){
-    big=sec>240?'BỎ PHIÊN':'CHỜ';
-    why=sec<20?'Đang quan sát đầu phiên':sec>240?'Không có điểm vào ngon':'Chưa bên nào đủ ngon';
+    big=sec>60?'BỎ PHIÊN':'CHỜ';
+    why=sec>60?'Không chốt kịp, đợi phiên sau':'Đang tính cho phiên này';
   }
   $('dec').textContent=big;$('dec').className='big '+cl;$('why').innerHTML=why;
   const q=mkT===t?quotes():null;
@@ -312,10 +329,24 @@ function paint(){
     Lời kỳ vọng: <b class="${col(S.plan.ev)}">${sg(S.plan.ev)}$</b> · lợi thế xác suất so với giá: ${(100*S.plan.edge).toFixed(1)} điểm %<br>
     ${S.now!==null?`Bán ngay: <b class="${col(S.now)}">${sg(S.now)}$</b><br>`:''}
     ${S.best?`Lời cao nhất: ${sg(S.best.v)}$ (${ms(S.best.s)})`:''}`
-    :on?'<b>Chưa vào lệnh.</b> Chỉ vào khi có giá mua thật và lợi thế đủ lớn.':'';
+    :on&&S.side?'Chưa có giá mua thật nên chưa tính được tiền.':'';
 
 }
+function money(e){
+  if(!e.side||!e.res)return null;
+  if(e.hold!==null&&e.hold!==undefined)return {v:e.hold,note:'giá mua thật '+c(e.entry.p)};
+  return {v:e.res==='HOA'?0:e.res===e.side?STAKE:-STAKE,note:'giả định mua 50¢'};
+}
+function result(){
+  const r=last;if(!r||!r.side)return;
+  const m=money(r);
+  $('result').innerHTML=!m?`Phiên ${hm(r.t)}: chọn ${r.side}, đang chờ kết quả`:
+    `<div class="dim">Phiên ${hm(r.t)} · chọn ${r.side} · ra ${r.res==='HOA'?'HÒA':r.res}</div>
+    <div class="${col(m.v)}" style="font-size:34px;font-weight:900">${r.res==='HOA'?'HÒA':r.res===r.side?'THẮNG':'THUA'} ${sg(m.v)}$</div>
+    <div class="dim">Lệnh ${STAKE}$ · ${m.note} · chưa trừ phí</div>`;
+}
 function report(){
+  result();
   const r=last;if(!r)return;
   if(r.res===null){$('report').innerHTML=`Phiên ${hm(r.t)}: ${r.side?'mua '+r.side:'BỎ PHIÊN'} · đang CHỜ giá chính thức (mất kết nối lúc đóng phiên).`;return}
   if(!r.side){
@@ -328,22 +359,19 @@ function report(){
   let h=`Phiên ${hm(r.t)}: mua ${r.side} ở giây ${r.sigS}, kết quả <b>${r.res==='HOA'?'HÒA':r.res}</b> ${r.res==='HOA'?'':r.res===r.side?'✅ THẮNG':'❌ THUA'}`+
     `<br>BTC có lợi nhất ở ${ms(up?r.hiS:r.loS)} (${sg((up?r.hi:r.lo)-r.ref)})`;
   if(r.forecast)h+=`<br>Dự báo độc lập đầu phiên (giây ${r.forecast.sec||'--'}): UP ${(r.forecast.pu*100).toFixed(1)}% / DOWN ${((1-r.forecast.pu)*100).toFixed(1)}%`;
-  if(r.entry)h+=`<br>Giá mua: ${c(r.entry.p)} · xác suất lúc báo: ${r.p===null?'--':(100*r.p).toFixed(1)+'%'}`+(r.model?`<br>Mô hình riêng: ${r.model.trend} · RSI ${r.model.rv===null?'--':r.model.rv.toFixed(1)} · flow ${(r.model.flow*100).toFixed(1)}% · depth ${(r.model.depth*100).toFixed(1)}%`:'')
-    +(r.plan?`<br>Dự tính trước phiên: thắng +${r.plan.win.toFixed(2)}$ / thua ${r.plan.loss.toFixed(2)}$ / kỳ vọng ${sg(r.plan.ev)}$`:'')
-    +`<br>Giữ đến cuối: <b class="${col(r.hold)}">${sg(r.hold)}$</b>`+
-    (r.best?`<br>Lời nhiều nhất: <b>${sg(r.best.v)}$</b> ở ${ms(r.best.s)}<br>Lỗ sâu nhất: ${sg(r.worst.v)}$ ở ${ms(r.worst.s)}`:'');
-  else h+='<br>Tiền lời lỗ: KHÔNG CÓ DỮ LIỆU';
+  if(money(r))h+=`<br>Giữ đến cuối: <b class="${col(money(r).v)}">${sg(money(r).v)}$</b> (${money(r).note})`;
+  if(r.best)h+=`<br>Lời nhiều nhất: <b>${sg(r.best.v)}$</b> ở ${ms(r.best.s)}<br>Lỗ sâu nhất: ${sg(r.worst.v)}$ ở ${ms(r.worst.s)}`;
   for(const s of ['UP','DOWN'])if(r.top[s])h+=`<br>${s} bán được cao nhất ${c(r.top[s].p)} ở ${ms(r.top[s].s)}`;
   h+=`<br>${r.off?'Chấm theo giá chính thức của sàn':'Chấm ≈ theo giá Binance'}: ${r.ref.toFixed(2)} → ${r.end.toFixed(2)}`;
   $('report').innerHTML=h;
 }
 function history(){
-  const line=n=>{const all=log.slice(-n), trades=all.filter(e=>e.side), a=trades.filter(e=>e.res==='UP'||e.res==='DOWN'),w=a.filter(e=>e.res===e.side).length, m=trades.filter(e=>e.hold!==null), fc=all.filter(e=>e.forecast&&(e.res==='UP'||e.res==='DOWN')), fw=fc.filter(e=>(e.forecast.pu>=.5?'UP':'DOWN')===e.res).length;
-    return `${n} phiên: ${trades.length} lệnh · ${a.length?`thắng ${w}/${a.length} (${(100*w/a.length).toFixed(0)}%)`:'chưa có kết quả lệnh'}${m.length?` · P/L ${sg(m.reduce((x,e)=>x+e.hold,0))}$`:''} · dự báo độc lập ${fc.length?`${fw}/${fc.length} đúng (${(100*fw/fc.length).toFixed(0)}%)`:'chưa đủ mẫu'} · bỏ ${all.filter(e=>!e.side).length}`};
+  const line=n=>{const all=log.slice(-n), trades=all.filter(e=>e.side), a=trades.filter(e=>e.res==='UP'||e.res==='DOWN'),w=a.filter(e=>e.res===e.side).length, m=trades.map(money).filter(Boolean), fc=all.filter(e=>e.forecast&&(e.res==='UP'||e.res==='DOWN')), fw=fc.filter(e=>(e.forecast.pu>=.5?'UP':'DOWN')===e.res).length;
+    return `${n} phiên: ${trades.length} lệnh · ${a.length?`thắng ${w}/${a.length} (${(100*w/a.length).toFixed(0)}%)`:'chưa có kết quả lệnh'}${m.length?` · P/L ${sg(m.reduce((x,e)=>x+e.v,0))}$`:''} · dự báo độc lập ${fc.length?`${fw}/${fc.length} đúng (${(100*fw/fc.length).toFixed(0)}%)`:'chưa đủ mẫu'} · bỏ ${all.filter(e=>!e.side).length}`};
   $('stats').innerHTML=[20,50,100].map(line).join('<br>');
   $('hist').innerHTML=log.slice(-30).reverse().map(e=>`<div style="text-align:left;border-top:1px solid #ffffff22;padding:7px 0">
     <b>${hm(e.t)}</b> · ${e.side||'BỎ PHIÊN'} · ${e.side?(!e.res?'⏳ CHỜ':e.res==='HOA'?'HÒA':e.res===e.side?'✅ THẮNG':'❌ THUA'):'—'}
-    ${e.p!==null&&e.p!==undefined?`<br>Xác suất ${(100*e.p).toFixed(1)}% · giá mua ${e.entry?c(e.entry.p):'--'} · lời/lỗ ${e.hold===null?'--':sg(e.hold)+'$'}`:''}${e.model?`<br>Mô hình lúc vào: ${e.model.trend} · RSI ${e.model.rv===null?'--':e.model.rv.toFixed(1)} · flow ${(e.model.flow*100).toFixed(1)}%`:''}${e.forecast?`<br>Dự báo đầu phiên: UP ${(e.forecast.pu*100).toFixed(1)}% / DOWN ${((1-e.forecast.pu)*100).toFixed(1)}%`:''}
+    ${e.p!==null&&e.p!==undefined?`<br>Xác suất ${(100*e.p).toFixed(1)}% · giá mua ${e.entry?c(e.entry.p):'--'} · lời/lỗ ${money(e)?sg(money(e).v)+'$':'--'}`:''}${e.model?`<br>Mô hình lúc vào: ${e.model.trend} · RSI ${e.model.rv===null?'--':e.model.rv.toFixed(1)} · flow ${(e.model.flow*100).toFixed(1)}%`:''}${e.forecast?`<br>Dự báo đầu phiên: UP ${(e.forecast.pu*100).toFixed(1)}% / DOWN ${((1-e.forecast.pu)*100).toFixed(1)}%`:''}
     <br>BTC ${(e.ref||0).toFixed(2)} → ${(e.end||0).toFixed(2)} ${e.off?'· giá chính thức':'· giá Binance'}
     </div>`).join('');
 }
@@ -373,5 +401,53 @@ function celebrate(win){
   setTimeout(()=>p.style.display='none',2500);
   if(win)for(let i=0;i<24;i++){const c=document.createElement('div');c.className='coin';c.textContent='🪙';c.style.left=Math.random()*95+'vw';c.style.animationDelay=Math.random()*.6+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),3200)}
 }})();
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+let ws=null, topic='', aes=null, name='', seen=new Set(), run=0;
+const load=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}}, put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const b64=a=>btoa(String.fromCharCode(...a)), un=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function join(){
+  name=$('cname').value.trim();const pw=$('cpass').value;
+  if(!name||pw.length<8)return alert('Nhập tên và mật khẩu phòng ít nhất 8 ký tự');
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('glt-chat-v1'),iterations:200000},base,512));
+  topic='glt'+[...bits.slice(32,48)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  aes=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
+  put('cname',name);put('cpass',pw);$('cjoin').hidden=true;$('croom').hidden=false;$('clog').textContent='';seen=new Set();run++;connect(run);
+}
+function connect(id){
+  if(id!==run)return;
+  $('cstate').textContent='đang nối...';
+  ws=new WebSocket('wss://ntfy.sh/'+topic+'/ws?since=12h');
+  ws.onopen=()=>$('cstate').textContent='🟢 đã vào phòng';
+  ws.onclose=()=>{if(id===run){$('cstate').textContent='mất kết nối, đang thử lại';setTimeout(()=>connect(id),5000)}};
+  ws.onmessage=async e=>{
+    try{
+      const d=JSON.parse(e.data);if(d.event!=='message'||seen.has(d.id))return;seen.add(d.id);
+      const raw=un(d.message), o=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},aes,raw.slice(12))));
+      if(id!==run)return;
+      // chỉ dùng textContent để tin nhắn không chạy được mã
+      const line=document.createElement('div'), who=document.createElement('b');
+      who.textContent=o.n+': ';who.className=o.n===name?'up':'';
+      line.append(who,document.createTextNode(o.m));$('clog').appendChild(line);$('clog').scrollTop=1e9;
+    }catch(err){}
+  };
+}
+async function send(){
+  const m=$('cmsg').value.trim();if(!m||!aes)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,enc.encode(JSON.stringify({n:name,m}))));
+  const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
+  try{const r=await fetch('https://ntfy.sh/'+topic,{method:'POST',body:b64(all)});if(!r.ok)throw r.status;$('cmsg').value=''}
+  catch(e){alert('Gửi không được'+(e===429?': gửi quá nhiều, đợi chút':''))}
+}
+$('cgo').onclick=join;$('csend').onclick=send;
+$('cmsg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
+$('cout').onclick=()=>{run++;if(ws)ws.close();aes=null;put('cpass','');$('cpass').value='';$('croom').hidden=true;$('cjoin').hidden=false;$('cstate').textContent='chưa vào phòng'};
+$('cname').value=load('cname');$('cpass').value=load('cpass');
+if($('cname').value&&$('cpass').value)join();
+})();
 </script>
 </body></html>
