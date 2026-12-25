@@ -54,6 +54,7 @@ button{font-size:16px;font-weight:700;padding:11px 14px;margin:2px;border:0;bord
 <div id="cjoin"><input id="cname" maxlength="20" placeholder="Tên của bạn"><input id="cpass" type="password" placeholder="Mật khẩu phòng (ít nhất 8 ký tự)"><button id="cgo">Vào phòng</button></div>
 <div id="croom" hidden><div id="clog" style="height:240px;overflow-y:auto;background:#0006;border-radius:12px;padding:8px;margin:8px 0"></div>
 <input id="cmsg" maxlength="500" placeholder="Nhắn gì đó..."><button id="csend">Gửi</button><button id="cout">Rời phòng</button></div>
+<div id="cerr" class="down" style="font-size:14px"></div>
 <div class="dim">Ai biết mật khẩu phòng đều đọc được. Tin nhắn qua ntfy.sh, chỉ giữ khoảng 12 giờ.</div></div>
 <div class="card"><b>📱 Theo sàn</b> <span class="dim">đổi liên tục, không ảnh hưởng lựa chọn của tool</span><div id="app">-</div></div>
 <div class="card" id="forecastcard" style="border:1px solid #ffd36b88;background:linear-gradient(135deg,#101b39dd,#132c4ddd);text-align:left">
@@ -72,7 +73,7 @@ button{font-size:16px;font-weight:700;padding:11px 14px;margin:2px;border:0;bord
 <button id="paste">📋 Dán key từ bộ nhớ</button>
 <input id="key" type="password" autocomplete="off" placeholder="hoặc nhấn giữ để dán"><button id="savekey">Lưu key</button>
 <div class="dim">Chỉ dán API key. Không dán private key hay cụm từ khôi phục ví.</div><div id="mk" class="dim"></div></details></div>
-<div class="dim">Mô hình thử nghiệm, không đảm bảo lợi nhuận. Hướng dự đoán chốt một lần mỗi phiên, do mô hình tự tính từ dữ liệu thị trường Binance; giá Predict.fun chỉ để xem. Tiền tính cố định 5$ ở giá giả định 50¢, chưa trừ phí. Không tự đặt lệnh.</div>
+<div class="dim">Mô hình thử nghiệm, không đảm bảo lợi nhuận. Hướng dự đoán chốt một lần mỗi phiên, do mô hình tự tính từ dữ liệu thị trường Binance; giá Predict.fun chỉ để xem. Mỗi lệnh 5$, nhân theo x của sàn lúc vào, chưa trừ phí. Không lấy được x thì không tính tiền. Không tự đặt lệnh.</div>
 <div hidden><span id="sec"></span><span id="live"></span></div>
 <div id="pop"></div>
 <script>
@@ -141,6 +142,7 @@ function decide(sec,q){
     S.model={...m,featuresAt:md.at,reason:`Xu hướng ${m.trend}; RSI ${m.rv===null?'--':m.rv.toFixed(1)}; flow ${(m.flow*100).toFixed(0)}%; depth ${(m.depth*100).toFixed(0)}%`};
     save();beep();
   }
+  if(S.lock&&!S.entry&&sec<=75&&q&&q[S.side].buy>0&&q[S.side].buy<1){S.entry={p:q[S.side].buy,s:sec};save();}
 }
 let audio=null;
 function beep(){try{const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();o.stop(audio.currentTime+.4)}catch(e){}}
@@ -329,24 +331,29 @@ function paint(){
   $('dec').textContent=big;$('dec').className='big '+cl;$('why').innerHTML=why;
   const q=mkT===t?quotes():null;
   $('mk').textContent=!key?'Chưa có API key: KHÔNG CÓ DỮ LIỆU giá UP/DOWN':q&&q.UP.buy!==null&&q.DOWN.buy!==null?`Giá mua thật: UP ${c(q.UP.buy)} · DOWN ${c(q.DOWN.buy)}`:mkErr||'KHÔNG CÓ DỮ LIỆU';
-  $('money').innerHTML=on&&S.side?`Lệnh ${STAKE}$ · thắng <b class="up">+${STAKE}$</b> · thua <b class="down">−${STAKE}$</b> (cố định)`:'';
+  if(on&&S.side&&S.entry){const x=1/S.entry.p;
+    $('money').innerHTML=`Lệnh ${STAKE}$ × <b>x${x.toFixed(2)}</b><br>Thắng: nhận về <b class="up">${(STAKE*x).toFixed(2)}$</b> (lời +${(STAKE*(x-1)).toFixed(2)}$) · thua <b class="down">−${STAKE}.00$</b>`;
+  }else $('money').innerHTML=on&&S.side?`Tiền ăn: <b>KHÔNG CÓ DỮ LIỆU</b><br>${key?(mkErr||'Chưa lấy được x của sàn'):'Chưa có API key'}`:'';
   // phần của sàn: chỉ để xem
   const bp=S&&S.t===t&&S.off?S.ref:beatT===t?ref:null, df=bp?mid-bp:null;
   const has=q&&q.UP.buy!==null&&q.DOWN.buy!==null;
   $('app').innerHTML=(bp?`Price to Beat ${S&&S.off?'':'≈ '}${bp.toFixed(2)}<br>Giá hiện tại ${mid.toFixed(2)} · <b class="${col(df)}">${sg(df)}</b>`:'Đang lấy giá đầu phiên')+
-    (has?`<br>Giá mua trên sàn: <b class="up">UP ${c(q.UP.buy)}</b> · <b class="down">DOWN ${c(q.DOWN.buy)}</b>`:'<br>Giá UP/DOWN: KHÔNG CÓ DỮ LIỆU (cần API key)');
+    (has?`<br>Sàn đang trả: <b class="up">UP x${(1/q.UP.buy).toFixed(2)}</b> · <b class="down">DOWN x${(1/q.DOWN.buy).toFixed(2)}</b>`:`<br>x của sàn: KHÔNG CÓ DỮ LIỆU · ${key?(mkErr||'đang chờ'):'chưa có API key'}`);
 }
 function money(e){
   if(!e.side||!e.res)return null;
-  return {v:e.res==='HOA'?0:e.res===e.side?STAKE:-STAKE,note:'tính riêng, cố định 50¢'};
+  if(!e.entry)return null;
+  const x=1/e.entry.p;
+  return {v:e.res==='HOA'?STAKE*x/2-STAKE:e.res===e.side?STAKE*(x-1):-STAKE,note:`x${x.toFixed(2)} giá sàn lúc vào`};
 }
 function result(){
   const r=last;if(!r||!r.side)return;
   const m=money(r);
-  $('result').innerHTML=!m?`Phiên ${hm(r.t)}: chọn ${r.side}, đang chờ kết quả`:
+  const word=r.res==='HOA'?'HÒA':r.res===r.side?'THẮNG':'THUA';
+  $('result').innerHTML=!r.res?`Phiên ${hm(r.t)}: chọn ${r.side}, đang chờ kết quả`:
     `<div class="dim">Phiên ${hm(r.t)} · chọn ${r.side} · ra ${r.res==='HOA'?'HÒA':r.res}</div>
-    <div class="${col(m.v)}" style="font-size:34px;font-weight:900">${r.res==='HOA'?'HÒA':r.res===r.side?'THẮNG':'THUA'} ${sg(m.v)}$</div>
-    <div class="dim">Lệnh ${STAKE}$ · ${m.note} · chưa trừ phí</div>`;
+    <div class="${r.res===r.side?'up':'down'}" style="font-size:34px;font-weight:900">${word}${m?' '+sg(m.v)+'$':''}</div>
+    <div class="dim">${m?`Lệnh ${STAKE}$ · ${m.note} · chưa trừ phí`:'Tiền: KHÔNG CÓ DỮ LIỆU x của sàn'}</div>`;
 }
 function report(){
   result();
@@ -371,7 +378,8 @@ function report(){
 function history(){
   const line=n=>{const all=log.slice(-n), trades=all.filter(e=>e.side), a=trades.filter(e=>e.res==='UP'||e.res==='DOWN'),w=a.filter(e=>e.res===e.side).length, m=trades.map(money).filter(Boolean), fc=all.filter(e=>e.forecast&&(e.res==='UP'||e.res==='DOWN')), fw=fc.filter(e=>(e.forecast.pu>=.5?'UP':'DOWN')===e.res).length;
     return `${n} phiên: ${trades.length} lệnh · ${a.length?`thắng ${w}/${a.length} (${(100*w/a.length).toFixed(0)}%)`:'chưa có kết quả lệnh'}${m.length?` · P/L ${sg(m.reduce((x,e)=>x+e.v,0))}$`:''} · dự báo độc lập ${fc.length?`${fw}/${fc.length} đúng (${(100*fw/fc.length).toFixed(0)}%)`:'chưa đủ mẫu'} · bỏ ${all.filter(e=>!e.side).length}`};
-  $('stats').innerHTML=[20,50,100].map(line).join('<br>');
+  const tr=log.filter(e=>money(e)), W=tr.filter(e=>e.res===e.side).length, L=tr.filter(e=>e.res!=='HOA'&&e.res!==e.side).length, sum=tr.reduce((a,e)=>a+money(e).v,0);
+  $('stats').innerHTML=`<div style="font-size:26px;font-weight:900"><span class="up">Thắng ${log.filter(e=>e.side&&e.res===e.side).length}</span> · <span class="down">Thua ${log.filter(e=>e.side&&e.res&&e.res!=='HOA'&&e.res!==e.side).length}</span></div><div class="${col(sum)}" style="font-size:26px;font-weight:900">${tr.length?sg(sum)+'$':'Tiền: chưa có x thật'}</div><div class="dim">Tiền chỉ cộng ${tr.length} lệnh lấy được x của sàn</div>`+[20,50,100].map(line).join('<br>');
   $('hist').innerHTML=log.slice(-30).reverse().map(e=>`<div style="text-align:left;border-top:1px solid #ffffff22;padding:7px 0">
     <b>${hm(e.t)}</b> · ${e.side||'BỎ PHIÊN'} · ${e.side?(!e.res?'⏳ CHỜ':e.res==='HOA'?'HÒA':e.res===e.side?'✅ THẮNG':'❌ THUA'):'—'}
     ${e.p!==null&&e.p!==undefined?`<br>Xác suất ${(100*e.p).toFixed(1)}% · lời/lỗ ${money(e)?sg(money(e).v)+'$':'--'}`:''}${e.model?`<br>Mô hình lúc vào: ${e.model.trend} · RSI ${e.model.rv===null?'--':e.model.rv.toFixed(1)} · flow ${(e.model.flow*100).toFixed(1)}%`:''}${e.forecast?`<br>Dự báo đầu phiên: UP ${(e.forecast.pu*100).toFixed(1)}% / DOWN ${((1-e.forecast.pu)*100).toFixed(1)}%`:''}
@@ -413,7 +421,10 @@ const load=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}}, put=
 const b64=a=>btoa(String.fromCharCode(...a)), un=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function join(){
   name=$('cname').value.trim();const pw=$('cpass').value;
-  if(!name||pw.length<8)return alert('Nhập tên và mật khẩu phòng ít nhất 8 ký tự');
+  $('cerr').textContent='';
+  if(!name||pw.length<8){$('cerr').textContent='Cần nhập tên và mật khẩu phòng từ 8 ký tự trở lên (bạn đang gõ '+pw.length+').';return}
+  if(!(window.crypto&&crypto.subtle)){$('cerr').textContent='Trình duyệt này không mã hóa được. Hãy mở link https bằng Safari.';return}
+  $('cstate').textContent='đang vào phòng...';
   const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
   const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('glt-chat-v1'),iterations:200000},base,512));
   topic='glt'+[...bits.slice(32,48)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -455,11 +466,17 @@ async function send(){
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,enc.encode(JSON.stringify(o))));
   const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
   seen.add(o.u);const st=line(o);st.textContent=' …';$('cmsg').value='';
-  try{const r=await fetch('https://ntfy.sh/'+topic,{method:'POST',body:b64(all)});if(!r.ok)throw r.status;st.textContent=' ✓'}
-  catch(e){st.textContent=' ✗ lỗi '+(e===429?'gửi quá nhiều':e.message||e);$('cmsg').value=m}
+  $('cerr').textContent='';
+  const body=b64(all);
+  try{let r;
+    try{r=await fetch('https://ntfy.sh/'+topic,{method:'POST',body})}
+    catch(e){r=await fetch('https://ntfy.sh/'+topic+'/publish?message='+encodeURIComponent(body))}
+    if(!r.ok)throw r.status;st.textContent=' ✓'}
+  catch(e){const why=e===429?'gửi quá nhiều, đợi vài phút':'mã '+(e.message||e);st.textContent=' ✗';$('cerr').textContent='Không gửi được: '+why;$('cmsg').value=m}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aes&&ws)ws.close()});
-$('cgo').onclick=join;$('csend').onclick=send;
+$('cgo').onclick=()=>join().catch(e=>$('cerr').textContent='Không vào được phòng: '+e.message);
+$('cpass').onkeydown=e=>{if(e.key==='Enter')$('cgo').onclick()};$('csend').onclick=send;
 $('cmsg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
 $('cout').onclick=()=>{run++;if(ws)ws.close();aes=null;put('cpass','');$('cpass').value='';$('croom').hidden=true;$('cjoin').hidden=false;$('cstate').textContent='chưa vào phòng'};
 $('cname').value=load('cname');$('cpass').value=load('cpass');
