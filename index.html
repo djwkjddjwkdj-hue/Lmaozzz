@@ -103,11 +103,11 @@ body #hero.go-down{animation:glowD .7s infinite alternate}
 <div class="card" id="hero"><div id="face">👀</div><div id="dec">CHỜ</div><div id="why"></div><div id="money"></div></div>
 <div class="card"><b>💰 Kết quả lựa chọn gần nhất</b><div id="result" class="dim">Chờ hết một phiên.</div></div>
 <div class="card" style="text-align:left"><b>💬 Chat bạn bè</b> <span class="dim" id="cstate">chưa vào phòng</span>
-<div id="cjoin"><input id="cname" maxlength="20" placeholder="Tên của bạn"><input id="cpass" type="password" placeholder="Mật khẩu phòng (ít nhất 8 ký tự)"><button id="cgo">Vào phòng</button></div>
+<div id="cjoin"><input id="cname" hidden maxlength="20" placeholder="Tên của bạn"><input id="cpass" type="password" placeholder="Mật khẩu tài khoản của bạn" autocapitalize="off" autocorrect="off"><button id="cgo">Vào phòng</button></div>
 <div id="croom" hidden><div id="clog" style="height:240px;overflow-y:auto;background:#0006;border-radius:12px;padding:8px;margin:8px 0"></div>
 <input id="cmsg" maxlength="500" placeholder="Nhắn gì đó..."><button id="csend">Gửi</button><button id="cout">Rời phòng</button></div>
 <div id="cerr" class="down" style="font-size:14px"></div>
-<div class="dim">Ai biết mật khẩu phòng đều đọc được. Tin nhắn qua ntfy.sh, chỉ giữ khoảng 12 giờ.</div></div>
+<div class="dim">Chỉ Adm 1, 2, 3 vào được. Tin nhắn đã mã hóa, đi qua máy chủ MQTT công cộng, tin cũ có thể mất.</div></div>
 <div class="card"><b>📱 Theo sàn</b> <span class="dim">đổi liên tục, không ảnh hưởng lựa chọn của tool</span><div id="app">-</div></div>
 <div class="card" id="forecastcard" style="border:1px solid #ffd36b88;background:linear-gradient(135deg,#101b39dd,#132c4ddd);text-align:left">
  <div class="row"><span>🔮 DỰ BÁO RIÊNG CỦA MÔ HÌNH</span><span class="tag" id="forecaststatus">ĐANG TÍNH</span></div>
@@ -468,71 +468,102 @@ function celebrate(win){
 <script>
 (()=>{
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
-let ws=null, topic='', aes=null, name='', seen=new Set(), run=0;
+let topic='', aes=null, name='', seen=new Set(), run=0;
 const load=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}}, put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const b64=a=>btoa(String.fromCharCode(...a)), un=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+// 3 tài khoản: khóa phòng được mã hóa riêng cho từng mật khẩu, web không chứa mật khẩu
+const ACC=[["HZrR3xep20WskMEXfE+wWw==","wOu+iTV0Jo7AUurO","W/CjhPb2vY69OOL1wzHX/lkvVuuIPwq32ym6mD2FRFsUFCGfLqnHkcFkX/IN1njRG6EWf9iRIyDc2dDht/dBeA=="],["H784qXzDQ2pJv74AS57JBA==","yhkLEATLDAe1c46T","JEbNlFv9mv95OfX4SPAkIWgUSeVlUeKW5mZeB0knfVTIM4C6rCw4M8xzvvyhT/+Czgg2NE+96QkqHbckOW4KUw=="],["sjOg6+6zH4UZCfEYj2LLYQ==","XXcelz77PHhuowrZ","GN4ii7GZB9vzXlXRQ3M5X+luF2Tf3MGw/WedFQ9AUy6Jacsc1UbJL+QOTBlLwoH4Q3edSv1zWxXJIAAb4t28AQ=="]];
 async function join(){
-  name=$('cname').value.trim();const pw=$('cpass').value;
+  name=$('cname').value.trim();const pw=$('cpass').value.trim().toLowerCase();
   $('cerr').textContent='';
-  if(!name||pw.length<8){$('cerr').textContent='Cần nhập tên và mật khẩu phòng từ 8 ký tự trở lên (bạn đang gõ '+pw.length+').';return}
+  if(pw.length<8){$('cerr').textContent='Cần nhập mật khẩu tài khoản (bạn đang gõ '+pw.length+').';return}
   if(!(window.crypto&&crypto.subtle)){$('cerr').textContent='Trình duyệt này không mã hóa được. Hãy mở link https bằng Safari.';return}
   $('cstate').textContent='đang vào phòng...';
-  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
-  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('glt-chat-v1'),iterations:200000},base,512));
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+  let bits=null,me=0;
+  for(let i=0;i<ACC.length&&!bits;i++){
+    const [s,iv,ct]=ACC[i].map(un);
+    const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:200000},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    try{bits=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv},k,ct));me=i+1}catch(e){}
+  }
+  if(!bits){$('cstate').textContent='chưa vào phòng';$('cerr').textContent='Sai mật khẩu. Chỉ Adm 1, 2, 3 vào được.';return}
   topic='glt'+[...bits.slice(32,48)].map(x=>x.toString(16).padStart(2,'0')).join('');
   aes=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
-  put('cname',name);put('cpass',pw);$('cjoin').hidden=true;$('croom').hidden=false;$('clog').textContent='';seen=new Set();run++;connect(run);
+  put('cpass',pw);name='Adm '+me;$('cjoin').hidden=true;$('croom').hidden=false;$('clog').textContent='';seen=new Set();run++;connect(run);
 }
-function connect(id){
+// chat qua MQTT trên WebSocket: nối cùng lúc 3 máy chủ công cộng, máy nào sống thì dùng
+const HOSTS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+let links=[];
+const str=t=>{const b=enc.encode(t);return [b.length>>8,b.length&255,...b]};
+function pkt(type,body){const h=[type];let n=body.length;do{let d=n%128;n=Math.floor(n/128);h.push(n?d|128:d)}while(n);return new Uint8Array([...h,...body])}
+const ready=()=>links.filter(l=>l.ok&&l.ws.readyState===1);
+function status(){const n=ready().length;$('cstate').textContent=n?`🟢 đã vào phòng (${n}/${HOSTS.length} máy chủ)`:'🔴 chưa nối được máy chủ chat, đang thử lại'}
+function connect(id){links=HOSTS.map(u=>({url:u,ok:false,ws:null,acks:new Map(),pid:1}));links.forEach(l=>open(l,id));$('cstate').textContent='đang nối...'}
+function open(l,id){
   if(id!==run)return;
-  $('cstate').textContent='đang nối...';
-  ws=new WebSocket('wss://ntfy.sh/'+topic+'/ws?since=12h');
-  ws.onopen=()=>$('cstate').textContent='🟢 đã vào phòng';
-  ws.onclose=()=>{if(id===run){$('cstate').textContent='mất kết nối, đang thử lại';setTimeout(()=>connect(id),5000)}};
-  ws.onmessage=e=>{try{show(JSON.parse(e.data),id)}catch(err){}};
+  let buf=new Uint8Array(0),ws,gone=false;
+  const retry=()=>{if(gone)return;gone=true;l.ok=false;clearTimeout(timer);try{ws.close()}catch(e){}if(id===run){status();setTimeout(()=>open(l,id),5000)}};
+  const timer=setTimeout(retry,10000);
+  try{ws=l.ws=new WebSocket(l.url,'mqtt')}catch(e){retry();return}
+  l.drop=retry;ws.binaryType='arraybuffer';
+  ws.onopen=()=>ws.send(pkt(0x10,[...str('MQTT'),4,2,0,60,...str('g'+Math.random().toString(36).slice(2,14))]));
+  ws.onclose=ws.onerror=retry;
+  ws.onmessage=e=>{
+    const add=new Uint8Array(e.data),all=new Uint8Array(buf.length+add.length);all.set(buf);all.set(add,buf.length);buf=all;
+    for(;;){
+      let n=0,m=1,i=1,d;
+      do{if(i>=buf.length)return;d=buf[i++];n+=(d&127)*m;m*=128}while(d&128);
+      if(buf.length<i+n)return;
+      const h=buf[0],p=buf.slice(i,i+n);buf=buf.slice(i+n);
+      if(h>>4===2&&p[1]===0){clearTimeout(timer);l.ok=true;ws.send(pkt(0x82,[0,1,...str(topic+'/#'),0]));status()}
+      else if(h>>4===3){const k=(p[0]<<8|p[1])+2+((h&6)?2:0);show(dec.decode(p.slice(k)),id)}
+      else if(h>>4===4){const k=p[0]<<8|p[1],f=l.acks.get(k);if(f){l.acks.delete(k);f()}}
+    }
+  };
 }
+setInterval(()=>ready().forEach(l=>l.ws.send(new Uint8Array([0xC0,0]))),30000);
 function line(o){
   const d=document.createElement('div'), who=document.createElement('b'), st=document.createElement('span');
   who.textContent=o.n+': ';who.className=o.n===name?'up':'';st.className='dim';
   // chỉ dùng textContent để tin nhắn không chạy được mã
   d.append(who,document.createTextNode(o.m),st);$('clog').appendChild(d);$('clog').scrollTop=1e9;return st;
 }
-async function show(d,id){
-  if(d.event!=='message'||seen.has(d.id))return;seen.add(d.id);
+async function show(data,id){
   try{
-    const raw=un(d.message), o=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},aes,raw.slice(12))));
-    if(id!==run||(o.u&&seen.has(o.u)))return;if(o.u)seen.add(o.u);line(o);
+    const raw=un(data), o=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},aes,raw.slice(12))));
+    if(id!==run||!o.u||seen.has(o.u))return;seen.add(o.u);
+    const st=line(o),d=st.parentNode,log=$('clog');d.dataset.at=o.at||0;
+    const later=[...log.children].find(x=>x!==d&&+x.dataset.at>+d.dataset.at);if(later)log.insertBefore(d,later);
+    log.scrollTop=1e9;
   }catch(err){}
 }
-// nếu đường trực tiếp bị chặn thì tự hỏi lại mỗi 8 giây
-setInterval(async()=>{
-  if(!aes||(ws&&ws.readyState===1))return;const id=run;
-  try{const r=await fetch('https://ntfy.sh/'+topic+'/json?poll=1&since=12h',{cache:'no-store'});if(!r.ok)throw r.status;
-    for(const x of (await r.text()).split('\n'))if(x)await show(JSON.parse(x),id);
-    $('cstate').textContent='🟡 đã vào phòng (chế độ chậm)'}catch(e){$('cstate').textContent='🔴 không nối được máy chủ chat ('+(e.message||e)+')'}
-},8000);
 async function send(){
   const m=$('cmsg').value.trim();if(!m||!aes)return;
-  const o={n:name,m,u:Date.now().toString(36)+Math.random().toString(36).slice(2)};
+  const live=ready();
+  if(!live.length){$('cerr').textContent='Chưa nối được máy chủ chat, đợi vài giây rồi gửi lại.';return}
+  const o={n:name,m,at:Date.now(),u:Date.now().toString(36)+Math.random().toString(36).slice(2)};
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,enc.encode(JSON.stringify(o))));
   const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
-  seen.add(o.u);const st=line(o);st.textContent=' …';$('cmsg').value='';
+  seen.add(o.u);const st=line(o);st.parentNode.dataset.at=o.at;st.textContent=' …';$('cmsg').value='';
   $('cerr').textContent='';
-  const body=b64(all);
-  try{let r;
-    try{r=await fetch('https://ntfy.sh/'+topic,{method:'POST',body})}
-    catch(e){r=await fetch('https://ntfy.sh/'+topic+'/publish?message='+encodeURIComponent(body))}
-    if(!r.ok)throw r.status;st.textContent=' ✓'}
-  catch(e){const why=e===429?'gửi quá nhiều, đợi vài phút':'mã '+(e.message||e);st.textContent=' ✗';$('cerr').textContent='Không gửi được: '+why;$('cmsg').value=m}
+  let done=false;
+  const fail=setTimeout(()=>{st.textContent=' ✗';$('cerr').textContent='Không gửi được: máy chủ chat không trả lời.';$('cmsg').value=m},8000);
+  // giữ lại tối đa khoảng 100 tin (retain) để người vào sau đọc được
+  const to=topic+'/'+Math.floor(Math.random()*100), body=enc.encode(b64(all));
+  for(const l of live){
+    const k=l.pid=l.pid%65000+1;
+    l.acks.set(k,()=>{if(!done){done=true;clearTimeout(fail);st.textContent=' ✓'}});
+    l.ws.send(pkt(0x33,[...str(to),k>>8,k&255,...body]));
+  }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aes&&ws)ws.close()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aes)links.forEach(l=>l.drop&&l.drop())});
 $('cgo').onclick=()=>join().catch(e=>$('cerr').textContent='Không vào được phòng: '+e.message);
 $('cpass').onkeydown=e=>{if(e.key==='Enter')$('cgo').onclick()};$('csend').onclick=send;
 $('cmsg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
-$('cout').onclick=()=>{run++;if(ws)ws.close();aes=null;put('cpass','');$('cpass').value='';$('croom').hidden=true;$('cjoin').hidden=false;$('cstate').textContent='chưa vào phòng'};
+$('cout').onclick=()=>{run++;links.forEach(l=>l.ws&&l.ws.close());links=[];aes=null;$('clog').textContent='';put('cpass','');$('cpass').value='';$('croom').hidden=true;$('cjoin').hidden=false;$('cstate').textContent='chưa vào phòng'};
 $('cname').value=load('cname');$('cpass').value=load('cpass');
-if($('cname').value&&$('cpass').value)join();
+if($('cpass').value)join();
 })();
 </script>
 </body></html>
